@@ -1,0 +1,46 @@
+{
+    // ターミナル → タスクの実行 から使う。Pico は USB でつないでおく。
+    "version": "2.0.0",
+    "options": {
+        "env": { "PYTHONIOENCODING": "utf-8" }
+    },
+    "tasks": [
+        {
+            "label": "チェック（コンパイル＋lint＋型）",
+            "type": "shell",
+            "command": ".venv/Scripts/mpy-cross -o $env:TEMP/kanirobo_check.mpy kanirobo_main_01.py; if ($?) { .venv/Scripts/ruff check . }; if ($?) { .venv/Scripts/basedpyright }",
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": []
+        },
+        {
+            "label": "Pico で試走（保存せずに実行）",
+            "type": "shell",
+            "command": ".venv/Scripts/mpremote run kanirobo_main_01.py",
+            "problemMatcher": []
+        },
+        {
+            "label": "Pico に main.py として書き込む",
+            "type": "shell",
+            "command": ".venv/Scripts/mpremote cp kanirobo_main_01.py :main.py + ls",
+            "problemMatcher": []
+        },
+        {
+            "label": "Pico の main.py を PC に退避",
+            "type": "shell",
+            "command": ".venv/Scripts/mpremote cp :main.py ./backup_main.py",
+            "problemMatcher": []
+        },
+        {
+            "label": "センサー値を表示（左端→右端）",
+            "type": "shell",
+            "command": ".venv/Scripts/mpremote exec \"from machine import Pin; print([Pin(n, Pin.IN).value() for n in range(9, 16)])\"",
+            "problemMatcher": []
+        },
+        {
+            "label": "Pico のシェルにつなぐ（Ctrl+] で抜ける）",
+            "type": "shell",
+            "command": ".venv/Scripts/mpremote repl",
+            "problemMatcher": []
+        }
+    ]
+}

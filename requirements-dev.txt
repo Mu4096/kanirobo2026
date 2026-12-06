@@ -1,0 +1,5 @@
+# PC 側で使う開発ツール（Pico には入れない）
+mpremote      # Pico への書き込み・実行・シェル接続
+mpy-cross     # MicroPython としてコンパイルできるかの確認
+ruff          # 文法・書き方のチェック
+basedpyright  # 型チェック（typings の MicroPython 型情報を使う）

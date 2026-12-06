@@ -1,0 +1,19 @@
+# このプロジェクトは Pico 上の MicroPython で動かす。PC 側の設定はエディタ補完と静的チェック用。
+
+[tool.ruff]
+line-length = 120
+# MicroPython の文法は Python 3.4 前後＋一部の新機能。新しい書き方を勧められないよう低めにしておく。
+target-version = "py38"
+extend-exclude = ["typings", "越後本ズワイガニロボコン*"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+
+[tool.pyright]
+# MicroPython 用の型情報（typings フォルダ）を標準ライブラリの代わりに使う。
+# typings は setup.ps1 で作る。git には入れない。
+typeshedPath = "typings"
+stubPath = "typings"
+include = ["kanirobo_main_01.py"]
+typeCheckingMode = "basic"
+reportMissingModuleSource = false

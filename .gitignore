@@ -10,3 +10,9 @@ Thumbs.db
 __pycache__/
 *.pyc
 .ruff_cache/
+
+# Pico から退避した main.py
+backup_main.py
+
+# MicroPython の型情報（setup.ps1 で作る）
+typings/
