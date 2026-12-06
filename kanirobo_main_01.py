@@ -26,6 +26,12 @@ PULSE_PERIOD_MS = 200
 SENSOR_PINS = (9, 10, 11, 12, 13, 14, 15)
 WHITE_LEVEL = (0, 0, 0, 0, 0, 0, 0)  # 白で検知（Low）を仮定。白でHighなら1。
 AUX_TRIM_PERCENT = 60  # 補助センサーによる内輪の速度指令の最大引き下げ幅（ポイント）。脚で歩くので大きめにする
+# 白線のすぐ外（黒15cmの外）は背景の絵で、明るい色を端のセンサーが白と読むことがある。
+INNER_FIRST = True              # 中央5個が白を見ているときは端より中央5個で曲がる。Falseで端を優先（以前の動き）
+# 惑星面と判定するのに要る白の個数（7個中）。両端の白に加えてこの数を求める。
+# 端が背景に掛かっても、黒帯15cmを挟むので白は3個ほどまで。惑星面中央の青帯を黒と読んでも4個は残る想定。
+PLANET_MIN_WHITE = 4
+PLANET_CONFIRM_MS = 100         # 惑星面の条件がこの時間続いたら②に入る
 
 SERVO_PINS = (6, 7, 8)          # 各設定の順番もGP6、GP7、GP8
 SERVO_PAUSE_MS = 1500           # 3台への指令後、車輪を停止する時間
@@ -145,15 +151,17 @@ def speed_to_pwm(speed):
 
 
 def follow_line(motors, white):
-    # 両端の色が異なれば必ず白側へ。補助5個がこの判断を上書きすることはない。
-    if white[0] != white[-1]:
+    inner = white[1:-1]
+    count = sum(inner)
+
+    # 両端の色が異なれば白側へ強く曲がる。ただし INNER_FIRST のときは、中央5個が白線を
+    # 見ている限りそちらを信じる（白線の外の背景を端が白と読んで、線から離れていくのを防ぐ）。
+    if white[0] != white[-1] and not (INNER_FIRST and count):
         drive(motors, 1 if white[-1] else -1)
         return
 
-    # 両端が同色のとき、内側5個の白の中心（左=-2、中央=0、右=2）を求める。
-    # 中心からのずれに応じて内輪だけ少し減速。白がない場合や左右対称なら直進。
-    inner = white[1:-1]
-    count = sum(inner)
+    # 内側5個の白の中心（左=-2、中央=0、右=2）を求める。
+    # 中心からのずれに応じて内輪を減速。白がない場合や左右対称なら直進。
     offset = sum((i - 2) * detected for i, detected in enumerate(inner))
     if offset:
         trim = AUX_TRIM_PERCENT * abs(offset) // (2 * count)
@@ -170,6 +178,7 @@ def run_course(motors, servos, sensors, led):
 
     # enteredは現在の走行段階に入った時刻、led_changedは直前にLEDを切り替えた時刻。
     entered = led_changed = ticks_ms()
+    planet_since = None             # 惑星面の条件を満たし始めた時刻。満たしていなければNone
 
     while True:
         now = ticks_ms()
@@ -203,9 +212,16 @@ def run_course(motors, servos, sensors, led):
         white = tuple(sensor.value() == level for sensor, level in zip(sensors, WHITE_LEVEL))
         left, right = white[0], white[-1]
 
-        # ① 往路：片側が白ならその側へ、両黒なら中央5個で微調整。両白を検知すると②に入る。
+        # ① 往路：白線に沿って進む。両端と合わせて PLANET_MIN_WHITE 個以上が白の状態が
+        # PLANET_CONFIRM_MS 続いたら惑星面に着いたとみなして②に入る。
+        # 白線（センサー3〜4個分）と背景の明るい色が同時に端に掛かっただけでは入らない。
         if state == "outbound":
-            if left and right:
+            if left and right and sum(white) >= PLANET_MIN_WHITE:
+                if planet_since is None:
+                    planet_since = now
+            else:
+                planet_since = None
+            if planet_since is not None and ticks_diff(now, planet_since) >= PLANET_CONFIRM_MS:
                 set_servos(motors, servos, True, mirror)
                 state, entered = "deploy_pause", ticks_ms()
             elif OUTBOUND_TIMEOUT_MS and elapsed >= OUTBOUND_TIMEOUT_MS:
