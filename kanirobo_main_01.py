@@ -13,7 +13,7 @@ MOTOR_MODE = "in"               # 添付例の2入力PWM。MODEがHigh固定な�
 FORWARD_SIGN = (1, 1)           # 左、右の順。逆に回る側を-1にする
 MOTOR_HZ = 20000
 MIN_DUTY = 60                   # 速度指令が正のときの最低デューティ (%)
-DRIVE_PERCENT = 80              # 速度指令70
+DRIVE_PERCENT = 80              # 直進時の速度指令
 STEER_INNER_PERCENT = 50        # ライン補正時の内輪出力 (%)
 SPIN_PERCENT = 50               # その場旋回で左右輪へ逆向きに与える速度指令
 
