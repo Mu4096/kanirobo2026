@@ -21,6 +21,9 @@ START_KICK_MS = 100             # 止まった状態や逆転から動き出す�
 # 100%と停止を PULSE_PERIOD_MS 周期で繰り返す断続運転にし、平均の速さを指令に合わせる。0で無効
 SLOW_PULSE_DUTY = 90
 PULSE_PERIOD_MS = 200
+# 実際に出す最大のデューティ (%)。一押し・断続運転の「全力」もこの値になる。
+# 脚のリンク機構を壊さないよう100%より下げる。下げすぎると重い角度で脚が止まる（80%では止まった）。
+MAX_DUTY = 90
 
 # 車体の左端から右端。基板の物理ピン番号ではなくGP番号を指定する。
 SENSOR_PINS = (9, 10, 11, 12, 13, 14, 15)
@@ -106,17 +109,20 @@ class Motor:
     def apply(self):
         speed = self.speed
         signed = speed * self.sign
+        full = MAX_DUTY * 65535 // 100
         duty = speed_to_pwm(abs(speed))
         now = ticks_ms()
         if duty and self.kick_until is not None:
             if ticks_diff(self.kick_until, now) > 0:
-                duty = 65535
+                duty = full
             else:
                 self.kick_until = None
-        if duty and self.kick_until is None and duty < SLOW_PULSE_DUTY * 65535 // 100:
-            # 断続運転：周期のうち duty の割合だけ100%、残りは停止。左右の輪で周期の位置を揃える。
-            on_ms = PULSE_PERIOD_MS * duty // 65535
-            duty = 65535 if now % PULSE_PERIOD_MS < on_ms else 0
+        if duty and self.kick_until is None and duty < SLOW_PULSE_DUTY * 65535 // 100 and duty < full:
+            # 断続運転：周期のうち (duty / 上限) の割合だけ上限で回し、残りは停止。
+            # 平均の出力を指令に合わせる。左右の輪で周期の位置を揃える。
+            on_ms = PULSE_PERIOD_MS * duty // full
+            duty = full if now % PULSE_PERIOD_MS < on_ms else 0
+        duty = min(duty, full)
         if self.phase is not None:
             direction = int(signed > 0)
             if duty and self.phase.value() != direction:
