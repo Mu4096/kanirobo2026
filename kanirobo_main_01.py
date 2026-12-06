@@ -7,8 +7,10 @@ from time import sleep_ms, ticks_add, ticks_diff, ticks_ms
 COURSE = "right"                # "right" または "left"。設置区間を鏡写しにする。
 TURN_90_MS = 700                # 左右・入口・出口に共通の90度旋回時間（ミリ秒）
 
-# 添付例のMotor(第1入力, 第2入力)。左はA、右はB。
-MOTOR_PINS = ((1, 0), (2, 3))
+# 添付例のMotor(第1入力, 第2入力)。左、右の順。
+# 実機ではドライバーのB（GP2/GP3）が左の脚、A（GP1/GP0）が右の脚につながっている（2026-12-06、
+# 右コース用で惑星面の旋回が逆になったため入れ替えた）。
+MOTOR_PINS = ((2, 3), (1, 0))
 MOTOR_MODE = "in"               # 添付例の2入力PWM。MODEがHigh固定なら "phase"
 FORWARD_SIGN = (1, 1)           # 左、右の順。逆に回る側を-1にする
 MOTOR_HZ = 20000
