@@ -17,6 +17,10 @@ DRIVE_PERCENT = 80              # 直進時の速度指令
 STEER_INNER_PERCENT = 50        # ライン補正時の内輪出力 (%)
 SPIN_PERCENT = 50               # その場旋回で左右輪へ逆向きに与える速度指令
 START_KICK_MS = 100             # 止まった状態や逆転から動き出すとき、この時間だけ100%を出す。0で無効
+# リンク機構の脚は、クランクの重い角度で弱い出力だと止まる。実デューティがこの値 (%) 未満の指令は、
+# 100%と停止を PULSE_PERIOD_MS 周期で繰り返す断続運転にし、平均の速さを指令に合わせる。0で無効
+SLOW_PULSE_DUTY = 90
+PULSE_PERIOD_MS = 200
 
 # 車体の左端から右端。基板の物理ピン番号ではなくGP番号を指定する。
 SENSOR_PINS = (9, 10, 11, 12, 13, 14, 15)
@@ -87,19 +91,24 @@ class Motor:
         self.apply()
 
     def update(self):
-        # 一押しの時間が過ぎたら本来のデューティに戻す。走行ループで毎回呼ぶ。
-        if self.kick_until is not None:
+        # 一押しの終了と断続運転の切り替えを時刻に合わせて反映する。走行ループで毎回呼ぶ。
+        if abs(self.speed) >= 1:
             self.apply()
 
     def apply(self):
         speed = self.speed
         signed = speed * self.sign
         duty = speed_to_pwm(abs(speed))
+        now = ticks_ms()
         if duty and self.kick_until is not None:
-            if ticks_diff(self.kick_until, ticks_ms()) > 0:
+            if ticks_diff(self.kick_until, now) > 0:
                 duty = 65535
             else:
                 self.kick_until = None
+        if duty and self.kick_until is None and duty < SLOW_PULSE_DUTY * 65535 // 100:
+            # 断続運転：周期のうち duty の割合だけ100%、残りは停止。左右の輪で周期の位置を揃える。
+            on_ms = PULSE_PERIOD_MS * duty // 65535
+            duty = 65535 if now % PULSE_PERIOD_MS < on_ms else 0
         if self.phase is not None:
             direction = int(signed > 0)
             if duty and self.phase.value() != direction:
