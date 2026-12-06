@@ -1,6 +1,6 @@
 """カニロボコン自律走行。Pico互換機 / MicroPython / TC78H653FTG。"""
 from machine import PWM, Pin
-from time import sleep_ms, ticks_diff, ticks_ms
+from time import sleep_ms, ticks_add, ticks_diff, ticks_ms
 
 # 読み順：main() が端子を準備し、run_course() が走行段階を選び、drive() が左右の車輪に指令を出す。
 # ---- 実機に合わせる設定 ----
@@ -16,6 +16,7 @@ MIN_DUTY = 60                   # 速度指令が正のときの最低デュー�
 DRIVE_PERCENT = 80              # 直進時の速度指令
 STEER_INNER_PERCENT = 50        # ライン補正時の内輪出力 (%)
 SPIN_PERCENT = 50               # その場旋回で左右輪へ逆向きに与える速度指令
+START_KICK_MS = 100             # 止まった状態や逆転から動き出すとき、この時間だけ100%を出す。0で無効
 
 # 車体の左端から右端。基板の物理ピン番号ではなくGP番号を指定する。
 SENSOR_PINS = (9, 10, 11, 12, 13, 14, 15)
@@ -70,10 +71,35 @@ class Motor:
         else:
             self.reverse = None
             self.phase = Pin(second, Pin.OUT, value=int(sign == 1))
+        self.speed = 0              # 直前の速度指令
+        self.kick_until = None      # 動き出しの一押しを終える時刻。一押し中でなければNone
 
     def set_speed(self, speed):
+        # 止まった状態から動き出すときと、回る向きが変わるときは、
+        # 静止摩擦に負けないよう START_KICK_MS だけ100%を出す。速さを変えるだけなら出さない。
+        moving = abs(speed) >= 1
+        was_moving = abs(self.speed) >= 1
+        if not moving:
+            self.kick_until = None
+        elif START_KICK_MS and (not was_moving or (speed > 0) != (self.speed > 0)):
+            self.kick_until = ticks_add(ticks_ms(), START_KICK_MS)
+        self.speed = speed
+        self.apply()
+
+    def update(self):
+        # 一押しの時間が過ぎたら本来のデューティに戻す。走行ループで毎回呼ぶ。
+        if self.kick_until is not None:
+            self.apply()
+
+    def apply(self):
+        speed = self.speed
         signed = speed * self.sign
         duty = speed_to_pwm(abs(speed))
+        if duty and self.kick_until is not None:
+            if ticks_diff(self.kick_until, ticks_ms()) > 0:
+                duty = 65535
+            else:
+                self.kick_until = None
         if self.phase is not None:
             direction = int(signed > 0)
             if duty and self.phase.value() != direction:
@@ -143,7 +169,11 @@ def run_course(motors, servos, sensors, led):
         if ticks_diff(now, led_changed) >= NORMAL_LED_MS:
             led.value(1 - led.value())
             led_changed = now
-        
+
+        # 動き出しの一押しは、旋回中など指令を出し直さない段階でもここで終わらせる。
+        for motor in motors:
+            motor.update()
+
         # サーボ待機中もLEDを更新し、待機後にその時点のセンサー値で走行を再開する。
         if state in ("home_pause", "deploy_pause", "reset_pause"):
             if elapsed < SERVO_PAUSE_MS:
