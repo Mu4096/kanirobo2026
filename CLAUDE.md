@@ -7,6 +7,7 @@
 - Pico 互換機（RP2040 系）上の MicroPython。PC の CPython では動かない（`machine` を使う）。
 - MicroPython の範囲で書く：`match` 文、dataclasses、typing の実行時利用など、MicroPython にない機能や CPython 専用の標準ライブラリは使わない。時間は `time.ticks_ms()` / `ticks_diff()`、待ちは `sleep_ms()`。
 - 実機は Raspberry Pi Pico（RP2040、MicroPython v1.29.0 の RPI_PICO 版）。シリアル番号 E661AC8863436039 で、PC からは COM5 に見えた（COM 番号はつなぎ方で変わる）。走行プログラムは Pico 上で `main.py` として動いている。
+- 2026-12-06 時点、実機の `main.py` は走行プログラムではなく `tools/motor_test.py`（モーター試験）に置き換えてある。試験後に `kanirobo_main_01.py` を `main.py` として書き戻す（README の「モーター試験を PC から抜いて行う」）。置き換える直前の走行プログラムは git のコミット 9759a72 の `kanirobo_main_01.py` と同じもの。
 - 実機の `main.py` を利用者が直接書き換えることがある。Pico に書き込む前に、Pico 上の `main.py` と `kanirobo_main_01.py` を比べ、違えば利用者にどちらを正とするか確かめる。
 - モータードライバーは TC78H653FTG。配線・ピン番号・調整値は `かにロボプログラム.txt`（仕様書）とコード冒頭の設定値が正。
 - コードを変えたら仕様書も合わせて直す。

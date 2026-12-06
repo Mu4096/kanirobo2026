@@ -33,6 +33,26 @@ VS Code の「ターミナル → タスクの実行」から選べる（`.vscod
 | 電源投入で走るように書き込む | `.venv/Scripts/mpremote cp kanirobo_main_01.py :main.py` |
 | センサー値を表示（左端→右端） | VS Code のタスク「センサー値を表示」 |
 | モーターが回らない原因の切り分け（車輪を浮かせ、駆動用電源を入れてから） | `.venv/Scripts/mpremote run tools/motor_test.py` |
+
+## モーター試験を PC から抜いて行う
+
+1. 試験を Pico に `main.py` として書き込む：`.venv/Scripts/mpremote cp tools/motor_test.py :main.py`
+2. USB を抜き、車輪を浮かせて機体の電源を入れる。スマホで動画を撮っておくと後で確かめやすい。
+3. 5秒後に始まり、約40秒で終わる。LED の点滅回数で段階がわかる。
+
+   | 点滅 | 段階 | 見ること |
+   |---|---|---|
+   | 1回 | 左輪を 30%→100% まで8段で上げ、そのあと後退 90% | 何回目の短い光で回り始めたか（1回目=30%、8回目=100%）。後退で回ったか |
+   | 2回 | 右輪を同じように | 同上 |
+   | 3回 | 両輪をいきなり 80%、次に 92% | 回ったか |
+   | 4回 | 両輪を 0.5 秒かけて 92% まで上げる | 回ったか |
+   | 5回 | その場旋回（左前進・右後退 80%） | 回ったか |
+
+   終わると LED が点きっぱなしになる。途中で最初からやり直すような動きをしたら、Pico が再起動している（電源の電圧低下の可能性が高い）。
+4. 電源を切って PC につなぎ、ログを見る：`.venv/Scripts/mpremote cat :motor_test_log.txt`
+5. 走行プログラムを戻す：`.venv/Scripts/mpremote cp kanirobo_main_01.py :main.py + rm :motor_test_log.txt`
+
+ログに「終了」があると、PC につなぎ直しても試験は再び走らない。もう一度試すときは `.venv/Scripts/mpremote rm :motor_test_log.txt` でログを消す。
 | Pico のシェルにつなぐ（Ctrl+] で抜ける） | `.venv/Scripts/mpremote repl` |
 
 試走の前に、車輪を浮かせてサーボの可動範囲を空けておく（仕様書の「2 最初の起動と停止」）。
