@@ -45,8 +45,10 @@ PLANET_CONFIRM_MS = 100         # 惑星面の条件がこの時間続いたら�
 # 惑星面の縁から帰りの走路に入るとき、全白（白線との合流）を見たあと黒い側の3個が黒に戻るまで
 # まっすぐ進んで白線を渡り切り、さらにこの時間進んでから旋回する。白線の外側に入るなら増やす
 EXIT_EXTRA_MS = 0
-# 帰りは2本の白線の間の黒を走る。白線が見えたら、その側から離れるように曲がる。
-# 白が端だけなら内輪をこの速度指令に落とし、内側まで来たら STEER_INNER_PERCENT（止める）にする
+# 帰りの走り方。True：往路と同じライントレース（follow_line、白線に沿う）。
+# False：2本の白線の間の黒を、白線から離れるように走る（keep_between）。
+RETURN_FOLLOW_LINE = True
+# keep_between で白が端だけのときの内輪の速度指令。内側まで来たら STEER_INNER_PERCENT（止める）にする
 RETURN_SOFT_PERCENT = 40
 
 SERVO_PINS = (6, 7, 8)          # 各設定の順番もGP6、GP7、GP8
@@ -302,9 +304,12 @@ def run_course(motors, servos, sensors, led):
         elif state == "turn_out" and elapsed >= TURN_90_MS:
             state = "return"
 
-        # ③ 帰路は2本の白線の間の黒を、白線から離れるように走る。
+        # ③ 帰路。RETURN_FOLLOW_LINE なら往路と同じライントレース、そうでなければ白線の間を走る。
         if state == "return":
-            keep_between(motors, white)
+            if RETURN_FOLLOW_LINE:
+                follow_line(motors, white)
+            else:
+                keep_between(motors, white)
         sleep_ms(LOOP_MS)
 
 
