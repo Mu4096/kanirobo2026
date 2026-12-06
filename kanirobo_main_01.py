@@ -4,7 +4,7 @@ from time import sleep_ms, ticks_add, ticks_diff, ticks_ms
 
 # 読み順：main() が端子を準備し、run_course() が走行段階を選び、drive() が左右の車輪に指令を出す。
 # ---- 実機に合わせる設定 ----
-COURSE = "left"                 # "right" または "left"。設置区間を鏡写しにする。
+COURSE = "right"                # "right" または "left"。設置区間を鏡写しにする。
 TURN_90_MS = 700                # 左右・入口・出口に共通の90度旋回時間（ミリ秒）
 
 # 添付例のMotor(第1入力, 第2入力)。左はA、右はB。
