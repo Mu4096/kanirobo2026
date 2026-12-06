@@ -36,7 +36,16 @@ INNER_FIRST = True              # 中央5個が白を見ているときは端よ
 # 惑星面と判定するのに要る白の個数（7個中）。両端の白に加えてこの数を求める。
 # 端が背景に掛かっても、黒帯15cmを挟むので白は3個ほどまで。惑星面中央の青帯を黒と読んでも4個は残る想定。
 PLANET_MIN_WHITE = 4
+# 片側だけ白線に乗って斜めに惑星面に入ると、片方の端が惑星面の周りの黒に残る。
+# 白線は3〜4個分の幅なので、白がこの個数以上なら両端に関係なく惑星面とみなす。
+PLANET_ANY_WHITE = 5
 PLANET_CONFIRM_MS = 100         # 惑星面の条件がこの時間続いたら②に入る
+# 惑星面の縁から帰りの走路に入るとき、全白（白線との合流）を見たあと黒い側の3個が黒に戻るまで
+# まっすぐ進んで白線を渡り切り、さらにこの時間進んでから旋回する。白線の外側に入るなら増やす
+EXIT_EXTRA_MS = 0
+# 帰りは2本の白線の間の黒を走る。白線が見えたら、その側から離れるように曲がる。
+# 白が端だけなら内輪をこの速度指令に落とし、内側まで来たら STEER_INNER_PERCENT（止める）にする
+RETURN_SOFT_PERCENT = 40
 
 SERVO_PINS = (6, 7, 8)          # 各設定の順番もGP6、GP7、GP8
 SERVO_PAUSE_MS = 1500           # 3台への指令後、車輪を停止する時間
@@ -178,6 +187,22 @@ def follow_line(motors, white):
         drive(motors)
 
 
+def keep_between(motors, white):
+    # 帰り：2本の白線の間の黒を走る。白が見えた側から離れる。
+    # 2本の線の間は60cmあり、センサーの列（約20cm）の両側に同時に白が見えることはない。
+    # 両側に白が見えたら（線をまたいでいるなど）直進して様子を見る。
+    left_white = any(white[:3])
+    right_white = any(white[4:])
+    if left_white == right_white:
+        drive(motors)
+        return
+    if left_white:
+        # 左に白線：右へ曲がる。白が左端より内側まで来ていたら内輪（右）を止める
+        drive(motors, 1, STEER_INNER_PERCENT if (white[1] or white[2]) else RETURN_SOFT_PERCENT)
+    else:
+        drive(motors, -1, STEER_INNER_PERCENT if (white[4] or white[5]) else RETURN_SOFT_PERCENT)
+
+
 def run_course(motors, servos, sensors, led):
     # 右コースは+1、左は-1。設置区間の曲がる向きとサーボの移動方向に使う。
     mirror = 1 if COURSE == "right" else -1
@@ -224,7 +249,8 @@ def run_course(motors, servos, sensors, led):
         # PLANET_CONFIRM_MS 続いたら惑星面に着いたとみなして②に入る。
         # 白線（センサー3〜4個分）と背景の明るい色が同時に端に掛かっただけでは入らない。
         if state == "outbound":
-            if left and right and sum(white) >= PLANET_MIN_WHITE:
+            count = sum(white)
+            if (left and right and count >= PLANET_MIN_WHITE) or count >= PLANET_ANY_WHITE:
                 if planet_since is None:
                     planet_since = now
             else:
@@ -249,23 +275,34 @@ def run_course(motors, servos, sensors, led):
             state = "collect"
 
         # 入口旋回の終了直後から境界を追う。中央1個は全白・全黒判定に使う。
+        # 右コースは左3個を黒、右3個を白に保つ。左コースでは逆にする。
+        black_side, white_side = (white[:3], white[4:]) if mirror == 1 else (white[4:], white[:3])
+
         if state == "collect":
             if all(white):
-                spin(motors, -mirror)
-                state, entered = "turn_out", now
+                # 帰りの走路の白線と合流した。白線を渡り切るまでまっすぐ進む。
+                drive(motors)
+                state, entered = "cross_line", now
             else:
-                # 右コースは左3個を黒、右3個を白に保つ。左コースでは逆にする。
-                black_side, white_side = (white[:3], white[4:]) if mirror == 1 else (white[4:], white[:3])
                 error = white_side.count(False) - black_side.count(True)
                 turn = mirror if error > 0 else -mirror if error < 0 else 0
                 drive(motors, turn)
 
+        # 黒い側の3個が黒に戻ったら白線を渡り切った（2本の線の間の黒の上）。
+        # EXIT_EXTRA_MS 進んでから帰りの向きへ旋回する。
+        elif state == "cross_line":
+            if not any(black_side):
+                state, entered = "cross_extra", now
+        elif state == "cross_extra" and elapsed >= EXIT_EXTRA_MS:
+            spin(motors, -mirror)
+            state, entered = "turn_out", now
+
         elif state == "turn_out" and elapsed >= TURN_90_MS:
             state = "return"
 
-        # ③ 帰路も①と同じ補正で走り続ける。
+        # ③ 帰路は2本の白線の間の黒を、白線から離れるように走る。
         if state == "return":
-            follow_line(motors, white)
+            keep_between(motors, white)
         sleep_ms(LOOP_MS)
 
 
