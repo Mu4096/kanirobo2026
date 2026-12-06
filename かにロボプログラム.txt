@@ -1,0 +1,247 @@
+"""カニロボコン自律走行。Pico互換機 / MicroPython / TC78H653FTG。"""
+from machine import PWM, Pin
+from time import sleep_ms, ticks_diff, ticks_ms
+
+# 読み順：main() が端子を準備し、run_course() が走行段階を選び、drive() が左右の車輪に指令を出す。
+# ---- 実機に合わせる設定 ----
+COURSE = "right"                # "right" または "left"。設置区間を鏡写しにする。
+TURN_90_MS = 700                # 左右・入口・出口に共通の90度旋回時間（ミリ秒）
+
+# 添付例のMotor(第1入力, 第2入力)。左はA、右はB。
+MOTOR_PINS = ((1, 0), (2, 3))
+MOTOR_MODE = "in"               # 添付例の2入力PWM。MODEがHigh固定なら "phase"
+FORWARD_SIGN = (1, 1)           # 左、右の順。逆に回る側を-1にする
+MOTOR_HZ = 20000
+MIN_DUTY = 50                   # 速度指令が正のときの最低デューティ (%)
+DRIVE_PERCENT = 70              # 速度指令70
+STEER_INNER_PERCENT = 50        # ライン補正時の内輪出力 (%)
+SPIN_PERCENT = 50               # その場旋回で左右輪へ逆向きに与える速度指令
+
+# 車体の左端から右端。基板の物理ピン番号ではなくGP番号を指定する。
+SENSOR_PINS = (9, 10, 11, 12, 13, 14, 15)
+WHITE_LEVEL = (0, 0, 0, 0, 0, 0, 0)  # 白で検知（Low）を仮定。白でHighなら1。
+AUX_TRIM_PERCENT = 10  # 補助センサーによる内輪出力の最大引き下げ幅（ポイント）
+
+SERVO_PINS = (6, 7, 8)          # 各設定の順番もGP6、GP7、GP8
+SERVO_PAUSE_MS = 1500           # 3台への指令後、車輪を停止する時間
+SERVO_HOME_GAP_MS = 200         # 初期位置へ戻すときの各サーボの始動間隔
+SERVO_HOME = (90, 90, 90)
+SERVO_RIGHT_DELTA = (90, -90, 90)  # 設置時の移動角。左コースは符号反転
+SERVO_MIN_US = (600, 600, 600)  # 各サーボの0度パルス幅（要実測）
+SERVO_MAX_US = (2400, 2400, 2400)  # 各サーボの180度パルス幅（要実測）
+SERVO_HZ = 50                   # サーボPWM周波数
+LOOP_MS = 10                    # センサー確認周期
+OUTBOUND_TIMEOUT_MS = 60000     # 両白に到達しない異常判定。0で無効
+BLACK_TIMEOUT_MS = 10000        # 設置開始後に全7個が黒に到達しない異常判定。0で無効
+NORMAL_LED_MS = 1000            # 通常時のLED切替間隔
+FAULT_LED_MS = 500              # 異常時のLED切替間隔
+
+
+# サーボ指令。起動時は初期角、設置時は初期角にコース別の移動量を加えた角度を使う。
+def set_servos(motors, servos, deployed, mirror):
+    # サーボを動かす前に左右の車輪出力を切る。
+    for motor in motors:
+        motor.set_speed(0)
+
+    for i, servo in enumerate(servos):
+        angle = SERVO_HOME[i] + (mirror * SERVO_RIGHT_DELTA[i] if deployed else 0)
+        
+        if not 0 <= angle <= 180:
+            raise ValueError("Servo target outside 0..180")
+        
+        # 角度をサーボごとのパルス幅に換算し、µsからnsに直して出力する。到着待ちはしない。
+        pulse_us = SERVO_MIN_US[i] + (SERVO_MAX_US[i] - SERVO_MIN_US[i]) * angle // 180
+        servo.duty_ns(pulse_us * 1000)
+
+        # 初期角に戻すときは現在角度を推測せず、各軸に初期角を1回だけ指令する。
+        # 始動をずらし、3台が同時に動き出す際の電源・機構への負荷を抑える。
+        if not deployed and i + 1 < len(servos):
+            sleep_ms(SERVO_HOME_GAP_MS)
+
+
+class Motor:
+    def __init__(self, pins, sign):
+        first, second = pins
+        self.sign = sign
+        self.power = PWM(Pin(first), freq=MOTOR_HZ, duty_u16=0)
+        if MOTOR_MODE == "in":
+            self.reverse = PWM(Pin(second), freq=MOTOR_HZ, duty_u16=0)
+            self.phase = None
+        else:
+            self.reverse = None
+            self.phase = Pin(second, Pin.OUT, value=int(sign == 1))
+
+    def set_speed(self, speed):
+        signed = speed * self.sign
+        duty = speed_to_pwm(abs(speed))
+        if self.phase is not None:
+            direction = int(signed > 0)
+            if duty and self.phase.value() != direction:
+                self.power.duty_u16(0)
+                self.phase.value(direction)
+            self.power.duty_u16(duty)
+        elif signed < 0:
+            self.power.duty_u16(0)
+            self.reverse.duty_u16(duty)
+        else:
+            self.reverse.duty_u16(0)
+            self.power.duty_u16(duty)
+
+
+def spin(motors, turn):
+    # 右折は左輪前進・右輪後退。左折はその逆。両輪の指令の大きさを揃える。
+    motors[0].set_speed(turn * SPIN_PERCENT)
+    motors[1].set_speed(-turn * SPIN_PERCENT)
+
+
+def drive(motors, turn=0, inner=STEER_INNER_PERCENT):
+    # turnは車体から見て左=-1、直進=0、右=1。ライン補正では内輪を減速。
+    left = inner if turn == -1 else DRIVE_PERCENT
+    right = inner if turn == 1 else DRIVE_PERCENT
+    
+    for motor, speed in zip(motors, (left, right)):
+        motor.set_speed(speed)
+
+
+def speed_to_pwm(speed):
+    if speed < 1:
+        return 0
+    return (MIN_DUTY * 100 + (100 - MIN_DUTY) * speed) * 65535 // 10000
+
+
+def follow_line(motors, white):
+    # 両端の色が異なれば必ず白側へ。補助5個がこの判断を上書きすることはない。
+    if white[0] != white[-1]:
+        drive(motors, 1 if white[-1] else -1)
+        return
+
+    # 両端が同色のとき、内側5個の白の中心（左=-2、中央=0、右=2）を求める。
+    # 中心からのずれに応じて内輪だけ少し減速。白がない場合や左右対称なら直進。
+    inner = white[1:-1]
+    count = sum(inner)
+    offset = sum((i - 2) * detected for i, detected in enumerate(inner))
+    if offset:
+        trim = AUX_TRIM_PERCENT * abs(offset) // (2 * count)
+        drive(motors, 1 if offset > 0 else -1, max(0, DRIVE_PERCENT - trim))
+    else:
+        drive(motors)
+
+
+def run_course(motors, servos, sensors, led):
+    # 右コースは+1、左は-1。設置区間の曲がる向きとサーボの移動方向に使う。
+    mirror = 1 if COURSE == "right" else -1
+    set_servos(motors, servos, False, mirror)
+    state = "home_pause"
+
+    # enteredは現在の走行段階に入った時刻、led_changedは直前にLEDを切り替えた時刻。
+    entered = led_changed = ticks_ms()
+
+    while True:
+        now = ticks_ms()
+        elapsed = ticks_diff(now, entered)
+
+        if ticks_diff(now, led_changed) >= NORMAL_LED_MS:
+            led.value(1 - led.value())
+            led_changed = now
+        
+        # サーボ待機中もLEDを更新し、待機後にその時点のセンサー値で走行を再開する。
+        if state in ("home_pause", "deploy_pause", "reset_pause"):
+            if elapsed < SERVO_PAUSE_MS:
+                sleep_ms(LOOP_MS)
+                continue
+            if state == "home_pause":
+                state = "outbound"
+            elif state == "reset_pause":
+                spin(motors, mirror)
+                state = "turn_in"
+            else:
+                state = "seek_black"
+                drive(motors)
+            entered = now
+            elapsed = 0
+
+        # 7個を左から順に読み、①の終了には両端、②の全黒・全白判定には全7個を使う。
+        white = tuple(sensor.value() == level for sensor, level in zip(sensors, WHITE_LEVEL))
+        left, right = white[0], white[-1]
+
+        # ① 往路：片側が白ならその側へ、両黒なら中央5個で微調整。両白を検知すると②に入る。
+        if state == "outbound":
+            if left and right:
+                set_servos(motors, servos, True, mirror)
+                state, entered = "deploy_pause", ticks_ms()
+            elif OUTBOUND_TIMEOUT_MS and elapsed >= OUTBOUND_TIMEOUT_MS:
+                raise RuntimeError("Both-white marker timed out")
+            else:
+                follow_line(motors, white)
+        
+        # ② 直進を続け、7個すべてが黒になったら停止して初期角に戻し、待機後に入口を旋回する。
+        elif state == "seek_black":
+            if not any(white):
+                set_servos(motors, servos, False, mirror)
+                state, entered = "reset_pause", ticks_ms()
+            elif BLACK_TIMEOUT_MS and elapsed >= BLACK_TIMEOUT_MS:
+                raise RuntimeError("All-black marker timed out")
+
+        elif state == "turn_in" and elapsed >= TURN_90_MS:
+            state = "collect"
+
+        # 入口旋回の終了直後から境界を追う。中央1個は全白・全黒判定に使う。
+        if state == "collect":
+            if all(white):
+                spin(motors, -mirror)
+                state, entered = "turn_out", now
+            else:
+                # 右コースは左3個を黒、右3個を白に保つ。左コースでは逆にする。
+                black_side, white_side = (white[:3], white[4:]) if mirror == 1 else (white[4:], white[:3])
+                error = white_side.count(False) - black_side.count(True)
+                turn = mirror if error > 0 else -mirror if error < 0 else 0
+                drive(motors, turn)
+
+        elif state == "turn_out" and elapsed >= TURN_90_MS:
+            state = "return"
+
+        # ③ 帰路も①と同じ補正で走り続ける。
+        if state == "return":
+            follow_line(motors, white)
+        sleep_ms(LOOP_MS)
+
+
+# 起動処理。車輪出力を0にして方向を設定し、左右のセンサーとサーボを準備してから走行を開始する。
+def main():
+    try:
+        led = Pin("LED", Pin.OUT, value=1)
+    except (ValueError, TypeError):
+        led = Pin(25, Pin.OUT, value=1)
+    motors = []
+    servos = []
+    try:
+        if MOTOR_MODE not in ("in", "phase"):
+            raise ValueError("Check MOTOR_MODE")
+        for pins, sign in zip(MOTOR_PINS, FORWARD_SIGN):
+            motors.append(Motor(pins, sign))
+        if COURSE not in ("right", "left"):
+            raise ValueError("Check COURSE")
+        sensors = [Pin(p, Pin.IN) for p in SENSOR_PINS]
+        for p in SERVO_PINS:
+            servos.append(PWM(Pin(p), freq=SERVO_HZ, duty_u16=0))
+        run_course(motors, servos, sensors, led)
+    
+    
+    
+    # 走行中や初期化中の例外（マーカー待ちの時間超過など）はThonnyのシェルに表示する。
+    except Exception as error:
+        print("走行異常:", error)
+    finally:  # タイムアウト、設定エラー、Thonnyからの中断時に車輪を止める
+        for motor in motors:
+            motor.set_speed(0)
+        for servo in servos:
+            servo.deinit()
+    while True:
+        led.value(1 - led.value())
+        # 異常停止後はこの間隔でLEDを切り替え、走行は再開しない。
+        sleep_ms(FAULT_LED_MS)
+
+
+if __name__ == "__main__":
+    main()
+ 

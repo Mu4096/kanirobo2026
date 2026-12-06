@@ -1,0 +1,6 @@
+* text=auto
+*.py text
+*.txt text
+*.md text
+*.jpg binary
+*.png binary

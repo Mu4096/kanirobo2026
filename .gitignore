@@ -1,0 +1,12 @@
+# Windows
+desktop.ini
+Thumbs.db
+
+# ルールブックの保存ページを固めた zip（同じ内容のフォルダがあるので除外）
+*.zip
+
+# Python 開発環境
+.venv/
+__pycache__/
+*.pyc
+.ruff_cache/
