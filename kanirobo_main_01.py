@@ -53,7 +53,7 @@ SERVO_PINS = (6, 7, 8)          # 各設定の順番もGP6、GP7、GP8
 SERVO_PAUSE_MS = 1500           # 3台への指令後、車輪を停止する時間
 SERVO_HOME_GAP_MS = 200         # 初期位置へ戻すときの各サーボの始動間隔
 SERVO_HOME = (90, 90, 90)
-SERVO_RIGHT_DELTA = (90, -90, 90)  # 設置時の移動角。左コースは符号反転
+SERVO_DEPLOY_DELTA = (90, -90, 90)  # 設置時の移動角。左右どちらのコースでも同じ
 SERVO_MIN_US = (600, 600, 600)  # 各サーボの0度パルス幅（要実測）
 SERVO_MAX_US = (2400, 2400, 2400)  # 各サーボの180度パルス幅（要実測）
 SERVO_HZ = 50                   # サーボPWM周波数
@@ -64,14 +64,14 @@ NORMAL_LED_MS = 1000            # 通常時のLED切替間隔
 FAULT_LED_MS = 500              # 異常時のLED切替間隔
 
 
-# サーボ指令。起動時は初期角、設置時は初期角にコース別の移動量を加えた角度を使う。
-def set_servos(motors, servos, deployed, mirror):
+# サーボ指令。起動時は初期角、設置時は初期角に移動量を加えた角度を使う。コースによらず同じ動き。
+def set_servos(motors, servos, deployed):
     # サーボを動かす前に左右の車輪出力を切る。
     for motor in motors:
         motor.set_speed(0)
 
     for i, servo in enumerate(servos):
-        angle = SERVO_HOME[i] + (mirror * SERVO_RIGHT_DELTA[i] if deployed else 0)
+        angle = SERVO_HOME[i] + (SERVO_DEPLOY_DELTA[i] if deployed else 0)
         
         if not 0 <= angle <= 180:
             raise ValueError("Servo target outside 0..180")
@@ -206,9 +206,9 @@ def keep_between(motors, white):
 
 
 def run_course(motors, servos, sensors, led):
-    # 右コースは+1、左は-1。設置区間の曲がる向きとサーボの移動方向に使う。
+    # 右コースは+1、左は-1。設置区間の曲がる向き（旋回・縁をたどる向き）に使う。サーボの動きは共通。
     mirror = 1 if COURSE == "right" else -1
-    set_servos(motors, servos, False, mirror)
+    set_servos(motors, servos, False)
     state = "home_pause"
 
     # enteredは現在の走行段階に入った時刻、led_changedは直前にLEDを切り替えた時刻。
@@ -258,7 +258,7 @@ def run_course(motors, servos, sensors, led):
             else:
                 planet_since = None
             if planet_since is not None and ticks_diff(now, planet_since) >= PLANET_CONFIRM_MS:
-                set_servos(motors, servos, True, mirror)
+                set_servos(motors, servos, True)
                 state, entered = "deploy_pause", ticks_ms()
             elif OUTBOUND_TIMEOUT_MS and elapsed >= OUTBOUND_TIMEOUT_MS:
                 raise RuntimeError("Both-white marker timed out")
@@ -268,7 +268,7 @@ def run_course(motors, servos, sensors, led):
         # ② 直進を続け、7個すべてが黒になったら停止して初期角に戻し、待機後に入口を旋回する。
         elif state == "seek_black":
             if not any(white):
-                set_servos(motors, servos, False, mirror)
+                set_servos(motors, servos, False)
                 state, entered = "reset_pause", ticks_ms()
             elif BLACK_TIMEOUT_MS and elapsed >= BLACK_TIMEOUT_MS:
                 raise RuntimeError("All-black marker timed out")
