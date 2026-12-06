@@ -32,6 +32,7 @@ VS Code の「ターミナル → タスクの実行」から選べる（`.vscod
 | Pico で試走（保存せずに実行。Ctrl+C で停止） | `.venv/Scripts/mpremote run kanirobo_main_01.py` |
 | 電源投入で走るように書き込む | `.venv/Scripts/mpremote cp kanirobo_main_01.py :main.py` |
 | センサー値を表示（左端→右端） | VS Code のタスク「センサー値を表示」 |
+| センサーの読みを表示し続ける（1個ずつ白に載せて順番と感度を確かめる） | `.venv/Scripts/mpremote run tools/sensor_monitor.py` |
 | モーターが回らない原因の切り分け（車輪を浮かせ、駆動用電源を入れてから） | `.venv/Scripts/mpremote run tools/motor_test.py` |
 
 ## モーター試験を PC から抜いて行う

@@ -37,6 +37,12 @@
             "problemMatcher": []
         },
         {
+            "label": "センサーを表示し続ける（Ctrl+C で止める）",
+            "type": "shell",
+            "command": ".venv/Scripts/mpremote run tools/sensor_monitor.py",
+            "problemMatcher": []
+        },
+        {
             "label": "センサー値を表示（左端→右端）",
             "type": "shell",
             "command": ".venv/Scripts/mpremote exec \"from machine import Pin; print([Pin(n, Pin.IN).value() for n in range(9, 16)])\"",
