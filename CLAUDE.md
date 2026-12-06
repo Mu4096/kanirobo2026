@@ -6,8 +6,14 @@
 
 - Pico 互換機（RP2040 系）上の MicroPython。PC の CPython では動かない（`machine` を使う）。
 - MicroPython の範囲で書く：`match` 文、dataclasses、typing の実行時利用など、MicroPython にない機能や CPython 専用の標準ライブラリは使わない。時間は `time.ticks_ms()` / `ticks_diff()`、待ちは `sleep_ms()`。
+- 実機は Raspberry Pi Pico（RP2040、MicroPython v1.29.0 の RPI_PICO 版）。PC からは COM4 に見える。
 - モータードライバーは TC78H653FTG。配線・ピン番号・調整値は `かにロボプログラム.txt`（仕様書）とコード冒頭の設定値が正。
 - コードを変えたら仕様書も合わせて直す。
+- Thonny はこの PC に入っていない。書き込み・実行・シェルは `mpremote`（VS Code のタスク）で行う。仕様書の Thonny の手順は mpremote に読み替える。
+
+## 配線の未確定事項（2026-12-06 時点）
+
+Pico に最初から入っていた `main.py`（モーター試運転用。PC に `backup_main.py` として退避済み、git 対象外）は、モーター A を GP2（PWM）・GP3（方向）、モーター B を GP6（PWM）・GP7（方向）、PHASE 方式（MODE=High）で動かす。走行プログラムは左 GP1/GP0・右 GP2/GP3、サーボ GP6/GP7/GP8、`MOTOR_MODE = "in"` で、食い違っている。実機の配線を利用者に確かめるまで、走行プログラムを Pico の `main.py` にしない（電源投入で自動実行されるため）。
 
 ## 確認方法
 
@@ -16,7 +22,7 @@
 - 型チェック：`.venv/Scripts/basedpyright`（`typings/` の MicroPython 型情報を使う）
 - 実機：`.venv/Scripts/mpremote run kanirobo_main_01.py`。実機での動作は利用者が確認する。
 
-## 競技ルールの要点（ルールブック 2025年度版より）
+## 競技ルールの要点（ルールブック 2025年度版より。2026年の第5回も変更なし）
 
 - コースは 360×360 cm。黒い走行エリアに白線2本。左右に別コースがあり、新潟駅ゾーン → 万代橋ゾーン → 古町ゾーン → 宇宙ゾーン（惑星面）と進み、新潟駅ゾーンへ戻る。
 - たまご（約12 g、直径4 cm）を乗せてスタートし、宇宙ゾーンで落とす。転がして運ぶのは不可。
