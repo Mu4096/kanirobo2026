@@ -31,6 +31,12 @@
             "problemMatcher": []
         },
         {
+            "label": "モーター試験（車輪を浮かせてから）",
+            "type": "shell",
+            "command": ".venv/Scripts/mpremote run tools/motor_test.py",
+            "problemMatcher": []
+        },
+        {
             "label": "センサー値を表示（左端→右端）",
             "type": "shell",
             "command": ".venv/Scripts/mpremote exec \"from machine import Pin; print([Pin(n, Pin.IN).value() for n in range(9, 16)])\"",
