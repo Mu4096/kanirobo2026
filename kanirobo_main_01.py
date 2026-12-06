@@ -40,12 +40,8 @@ PLANET_MIN_WHITE = 4
 # 白線は3〜4個分の幅なので、白がこの個数以上なら両端に関係なく惑星面とみなす。
 PLANET_ANY_WHITE = 5
 PLANET_CONFIRM_MS = 100         # 惑星面の条件がこの時間続いたら②に入る
-# 惑星面の縁をたどって帰りの走路に入るとき、縁と合流する白線をこの本数目で曲がる。
-# 1本目は走路の外側の白線。旋回の中心（脚の間）はセンサーより約12cm後ろにあるので、
-# 1本目で曲がると機体が白線の外側に入る。2本目（内側の白線）が見えた瞬間に曲がると、
-# 機体の中心は2本の白線の間の黒（内側の白線から約12cm手前）にある。
-EXIT_LINE_COUNT = 2
-# 曲がる白線を見つけてから旋回するまでに直進する時間（ミリ秒）。0ですぐ旋回
+# 惑星面の縁から帰りの走路に入るとき、全白（白線との合流）を見たあと黒い側の3個が黒に戻るまで
+# まっすぐ進んで白線を渡り切り、さらにこの時間進んでから旋回する。白線の外側に入るなら増やす
 EXIT_EXTRA_MS = 0
 # 帰りは2本の白線の間の黒を走る。白線が見えたら、その側から離れるように曲がる。
 # 白が端だけなら内輪をこの速度指令に落とし、内側まで来たら STEER_INNER_PERCENT（止める）にする
@@ -60,9 +56,8 @@ SERVO_MIN_US = (600, 600, 600)  # 各サーボの0度パルス幅（要実測）
 SERVO_MAX_US = (2400, 2400, 2400)  # 各サーボの180度パルス幅（要実測）
 SERVO_HZ = 50                   # サーボPWM周波数
 LOOP_MS = 10                    # センサー確認周期
-# 異常判定で止まると以降の得点が取れないので、脚で歩く遅さを見込んで試合時間（3分）に合わせて長めにする
-OUTBOUND_TIMEOUT_MS = 150000    # 惑星面に到達しない異常判定。0で無効
-BLACK_TIMEOUT_MS = 30000        # 設置開始後に全7個が黒に到達しない異常判定。0で無効
+OUTBOUND_TIMEOUT_MS = 60000     # 両白に到達しない異常判定。0で無効
+BLACK_TIMEOUT_MS = 10000        # 設置開始後に全7個が黒に到達しない異常判定。0で無効
 NORMAL_LED_MS = 1000            # 通常時のLED切替間隔
 FAULT_LED_MS = 500              # 異常時のLED切替間隔
 
@@ -217,7 +212,6 @@ def run_course(motors, servos, sensors, led):
     # enteredは現在の走行段階に入った時刻、led_changedは直前にLEDを切り替えた時刻。
     entered = led_changed = ticks_ms()
     planet_since = None             # 惑星面の条件を満たし始めた時刻。満たしていなければNone
-    lines_seen = 0                  # 回収中に縁と合流する白線を何本見たか
 
     while True:
         now = ticks_ms()
@@ -280,37 +274,26 @@ def run_course(motors, servos, sensors, led):
         elif state == "turn_in" and elapsed >= TURN_90_MS:
             state = "collect"
 
-        # 入口旋回の終了直後から惑星面の縁を追う。右コースは左側が黒（惑星面の外）、右側が白（惑星面）。
-        # 左コースでは逆にする。
-        black_side = white[:3] if mirror == 1 else white[4:]
-        # 縁をたどるのは中央の両隣の2個だけ。端まで使うと、外へふくらんだとき端が背景の明るい色を
-        # 白と読んで、さらに外へ曲がってしまう（惑星面の左右の端は曲がりがきつい）。
-        black_edge = white[2] if mirror == 1 else white[4]
-        white_edge = white[4] if mirror == 1 else white[2]
+        # 入口旋回の終了直後から境界を追う。中央1個は全白・全黒判定に使う。
+        # 右コースは左3個を黒、右3個を白に保つ。左コースでは逆にする。
+        black_side, white_side = (white[:3], white[4:]) if mirror == 1 else (white[4:], white[:3])
 
         if state == "collect":
-            if all(black_side):
-                # 黒い側の3個がすべて白：縁と合流する白線に差しかかった。
-                lines_seen += 1
+            if all(white):
+                # 帰りの走路の白線と合流した。白線を渡り切るまでまっすぐ進む。
                 drive(motors)
-                if lines_seen >= EXIT_LINE_COUNT:
-                    state, entered = "exit_extra", now
-                else:
-                    # 帰りの走路の外側の白線。渡り切るまでまっすぐ進み、また縁をたどる。
-                    state, entered = "cross_line", now
-            elif black_edge:
-                drive(motors, -mirror)      # 惑星面に入りすぎ：外（黒い側）へ
-            elif not white_edge:
-                drive(motors, mirror)       # 外に出すぎ：惑星面（白い側）へ
+                state, entered = "cross_line", now
             else:
-                drive(motors)
+                error = white_side.count(False) - black_side.count(True)
+                turn = mirror if error > 0 else -mirror if error < 0 else 0
+                drive(motors, turn)
 
-        # 黒い側の3個が黒に戻ったら白線を渡り切った。縁たどりに戻る。
+        # 黒い側の3個が黒に戻ったら白線を渡り切った（2本の線の間の黒の上）。
+        # EXIT_EXTRA_MS 進んでから帰りの向きへ旋回する。
         elif state == "cross_line":
             if not any(black_side):
-                state, entered = "collect", now
-        # 曲がる白線を見つけたら EXIT_EXTRA_MS 進んでから帰りの向きへ旋回する。
-        elif state == "exit_extra" and elapsed >= EXIT_EXTRA_MS:
+                state, entered = "cross_extra", now
+        elif state == "cross_extra" and elapsed >= EXIT_EXTRA_MS:
             spin(motors, -mirror)
             state, entered = "turn_out", now
 
