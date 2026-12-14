@@ -16,3 +16,7 @@ backup_main.py
 
 # MicroPython の型情報（setup.ps1 で作る）
 typings/
+
+# 保存した大会ページ（他者のページなので公開リポジトリに含めない。手元には残す）
+越後本ズワイガニロボコン - NIKST(サイエンスサーカス).html
+越後本ズワイガニロボコン - NIKST(サイエンスサーカス)_files/
